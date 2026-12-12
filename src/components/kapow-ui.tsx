@@ -20,6 +20,7 @@ import {
 	Check,
 	CheckCircle2,
 	Crown,
+	Expand,
 	GripVertical,
 	MicVocal,
 	Music2,
@@ -529,88 +530,154 @@ export function DisplayBoard({
 	);
 
 	return (
-		<div
-			className="display-screen"
-			style={{
-				backgroundImage: snapshot.nowPlaying
-					? `linear-gradient(135deg, rgba(8, 7, 28, 0.75), rgba(52, 17, 48, 0.72)), url(${snapshot.nowPlaying.thumbnail_url})`
-					: undefined,
-			}}
-		>
-			<DisplayCelebration trigger={snapshot.nowPlaying?.id} />
-			<div className="display-header">
-				<ComicWordmark />
-				<div className="display-header-meta">
-					<div className="text-right">
-						<p className="hero-eyebrow !mb-2">Now Singing</p>
-						<h1 className="display-title-text">
-							{snapshot.nowPlaying?.song_title ?? "Queue Building"}
-						</h1>
-						<p className="display-artist">
-							{snapshot.nowPlaying?.artist ?? "Pick the first anthem"}{" "}
-							{snapshot.nowPlaying ? `• ${snapshot.nowPlaying.submitter_name}` : ""}
-						</p>
+		<DisplayStage>
+			<div
+				className="display-screen"
+				style={{
+					backgroundImage: snapshot.nowPlaying
+						? `linear-gradient(135deg, rgba(8, 7, 28, 0.75), rgba(52, 17, 48, 0.72)), url(${snapshot.nowPlaying.thumbnail_url})`
+						: undefined,
+				}}
+			>
+				<DisplayCelebration trigger={snapshot.nowPlaying?.id} />
+				<div className="display-header">
+					<ComicWordmark />
+					<div className="display-header-meta">
+						<div className="text-right">
+							<p className="hero-eyebrow !mb-2">Now Singing</p>
+							<h1 className="display-title-text">
+								{snapshot.nowPlaying?.song_title ?? "Queue Building"}
+							</h1>
+							<p className="display-artist">
+								{snapshot.nowPlaying?.artist ?? "Pick the first anthem"}{" "}
+								{snapshot.nowPlaying ? `• ${snapshot.nowPlaying.submitter_name}` : ""}
+							</p>
+						</div>
+						{joinUrl ? <CompactQrCard url={joinUrl} /> : null}
 					</div>
-					{joinUrl ? <CompactQrCard url={joinUrl} /> : null}
 				</div>
-			</div>
 
-			<div className="display-layout">
-				<NeonPanel className="display-player-panel p-5">
-					{snapshot.nowPlaying ? (
-						<DisplayPlayer
-							song={snapshot.nowPlaying}
-							onEnded={onSongEnded}
-							onPlaybackBlocked={onPlaybackBlocked}
-						/>
-					) : (
-						<div className="display-placeholder">
-							<MicVocal size={42} />
-							<span>Waiting for the first singer...</span>
-						</div>
-					)}
-				</NeonPanel>
-
-				<div className="space-y-5">
-					<NeonPanel className="p-5">
-						<div className="mb-4 flex items-center justify-between">
-							<p className="hero-eyebrow !mb-0">Session Stats</p>
-							<span className="vote-pill">{snapshot.stats.length}</span>
-						</div>
-						<div className="display-stats-grid">
-							{snapshot.stats.map((stat) => (
-								<div key={stat.label} className="display-stat-card">
-									<p className="display-stat-label">{stat.label}</p>
-									<p className="display-stat-value" style={{ color: stat.accent ?? "#fff8df" }}>
-										{stat.value}
-									</p>
-								</div>
-							))}
-						</div>
-					</NeonPanel>
-
-					<NeonPanel className="p-5">
-						<p className="hero-eyebrow !mb-2">Next Up</p>
-						{snapshot.nextUp ? (
-							<QueueCard item={snapshot.nextUp} background />
+				<div className="display-layout">
+					<NeonPanel className="display-player-panel p-5">
+						{snapshot.nowPlaying ? (
+							<DisplayPlayer
+								song={snapshot.nowPlaying}
+								onEnded={onSongEnded}
+								onPlaybackBlocked={onPlaybackBlocked}
+							/>
 						) : (
-							<p className="text-lg text-white/70">Nobody in the wings yet.</p>
+							<div className="display-placeholder">
+								<MicVocal size={42} />
+								<span>Waiting for the first singer...</span>
+							</div>
 						)}
 					</NeonPanel>
 
-					<NeonPanel className="max-h-[32rem] overflow-hidden p-5">
-						<div className="mb-4 flex items-center justify-between">
-							<p className="hero-eyebrow !mb-0">Waiting Songs</p>
-							<span className="vote-pill">{waitingSongs.length}</span>
-						</div>
-						<div className="queue-scroll space-y-3">
-							{waitingSongs.map((item) => (
-								<QueueCard key={item.id} item={item} background />
-							))}
-						</div>
-					</NeonPanel>
+					<div className="display-side">
+						<NeonPanel className="p-5">
+							<div className="mb-4 flex items-center justify-between">
+								<p className="hero-eyebrow !mb-0">Session Stats</p>
+								<span className="vote-pill">{snapshot.stats.length}</span>
+							</div>
+							<div className="display-stats-grid">
+								{snapshot.stats.map((stat) => (
+									<div key={stat.label} className="display-stat-card">
+										<p className="display-stat-label">{stat.label}</p>
+										<p className="display-stat-value" style={{ color: stat.accent ?? "#fff8df" }}>
+											{stat.value}
+										</p>
+									</div>
+								))}
+							</div>
+						</NeonPanel>
+
+						<NeonPanel className="p-5">
+							<p className="hero-eyebrow !mb-2">Next Up</p>
+							{snapshot.nextUp ? (
+								<QueueCard item={snapshot.nextUp} background />
+							) : (
+								<p className="text-lg text-white/70">Nobody in the wings yet.</p>
+							)}
+						</NeonPanel>
+
+						<NeonPanel className="display-waiting-panel p-5">
+							<div className="mb-4 flex items-center justify-between">
+								<p className="hero-eyebrow !mb-0">Waiting Songs</p>
+								<span className="vote-pill">{waitingSongs.length}</span>
+							</div>
+							<div className="queue-scroll space-y-3">
+								{waitingSongs.map((item) => (
+									<QueueCard key={item.id} item={item} background />
+								))}
+							</div>
+						</NeonPanel>
+					</div>
 				</div>
 			</div>
+		</DisplayStage>
+	);
+}
+
+// The TV display is laid out once at 1920x1080 and scaled to fill whatever
+// screen it's on (letterboxed if the shape differs), like a video. TV browsers
+// report small window sizes (often 960x540), which would otherwise trigger the
+// stacked phone layout and make the page scroll.
+const STAGE_WIDTH = 1920;
+const STAGE_HEIGHT = 1080;
+
+function DisplayStage({ children }: { children: React.ReactNode }) {
+	const [scale, setScale] = useState<number | null>(null);
+	const [isFullscreen, setIsFullscreen] = useState(false);
+	const [canFullscreen, setCanFullscreen] = useState(false);
+
+	useEffect(() => {
+		const update = () => {
+			const width = window.innerWidth || document.documentElement.clientWidth;
+			const height = window.innerHeight || document.documentElement.clientHeight;
+			setScale(Math.min(width / STAGE_WIDTH, height / STAGE_HEIGHT));
+			setIsFullscreen(Boolean(document.fullscreenElement));
+		};
+
+		update();
+		setCanFullscreen(typeof document.documentElement.requestFullscreen === "function");
+		window.addEventListener("resize", update);
+		window.addEventListener("orientationchange", update);
+		document.addEventListener("fullscreenchange", update);
+		document.documentElement.classList.add("display-mode");
+
+		return () => {
+			window.removeEventListener("resize", update);
+			window.removeEventListener("orientationchange", update);
+			document.removeEventListener("fullscreenchange", update);
+			document.documentElement.classList.remove("display-mode");
+		};
+	}, []);
+
+	return (
+		<div className="display-stage">
+			<div
+				className="display-canvas"
+				style={{
+					width: STAGE_WIDTH,
+					height: STAGE_HEIGHT,
+					transform: `scale(${scale ?? 1})`,
+					visibility: scale === null ? "hidden" : "visible",
+				}}
+			>
+				{children}
+			</div>
+			{canFullscreen && !isFullscreen ? (
+				<button
+					type="button"
+					className="display-fullscreen-button"
+					onClick={() => {
+						void document.documentElement.requestFullscreen?.().catch(() => {});
+					}}
+				>
+					<Expand size={18} />
+					Full screen
+				</button>
+			) : null}
 		</div>
 	);
 }
