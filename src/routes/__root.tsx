@@ -70,23 +70,6 @@ function NotFound() {
 
 function RootDocument({ children }: { children: React.ReactNode }) {
 	const router = useRouter();
-	const publicEnv =
-		typeof window === "undefined"
-			? {
-					supabaseUrl: process.env.SUPABASE_URL ?? process.env.VITE_SUPABASE_URL ?? "",
-					supabaseAnonKey:
-						process.env.SUPABASE_ANON_KEY ??
-						process.env.SUPABASE_PUBLISHABLE_KEY ??
-						process.env.SUPABASE_KEY ??
-						process.env.VITE_SUPABASE_ANON_KEY ??
-						process.env.VITE_SUPABASE_PUBLISHABLE_KEY ??
-						process.env.VITE_SUPABASE_KEY ??
-						"",
-				}
-			: (window.__KAPOW_ENV__ ?? {
-					supabaseUrl: "",
-					supabaseAnonKey: "",
-				});
 
 	return (
 		<html lang="en" suppressHydrationWarning>
@@ -94,7 +77,6 @@ function RootDocument({ children }: { children: React.ReactNode }) {
 				<HeadContent />
 			</head>
 			<body className="font-sans antialiased selection:bg-[#ffd84d]/30">
-				<script>{`window.__KAPOW_ENV__=${JSON.stringify(publicEnv)};`}</script>
 				<QueryClientProvider client={router.options.context.queryClient}>
 					{children}
 					<TanStackDevtools

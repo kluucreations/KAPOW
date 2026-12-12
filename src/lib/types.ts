@@ -57,6 +57,7 @@ export interface RoomSnapshot {
 	stats: SessionStat[];
 	viewerFingerprint: string;
 	isHost: boolean;
+	requiresApproval: boolean;
 }
 
 export interface CreateRoomResult {

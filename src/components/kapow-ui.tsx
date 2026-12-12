@@ -341,7 +341,9 @@ export function HostQueueBoard({
 
 			<div>
 				<div className="mb-4 flex items-center justify-between">
-					<p className="hero-eyebrow !mb-0">Approved Queue</p>
+					<p className="hero-eyebrow !mb-0">
+						{snapshot.requiresApproval ? "Approved Queue" : "Queue"}
+					</p>
 					<span className="vote-pill">{waitingAndPlaying.length}</span>
 				</div>
 				<DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>

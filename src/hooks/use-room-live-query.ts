@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { queryKeys } from "#/lib/query";
 import { getSessionId } from "#/lib/storage";
-import { getSupabaseBrowserClient } from "#/lib/supabase";
 import { getRoomSnapshot } from "#/server/rooms";
 
 export function getClientHeaders() {
@@ -26,63 +25,34 @@ export function useRoomLiveQuery(code: string, hostToken?: string) {
 		refetchOnWindowFocus: false,
 	});
 
-	const queueIdsKey = query.data?.queue.map((item) => item.id).join(",") ?? "";
+	const roomId = query.data?.room.id;
 
 	useEffect(() => {
-		if (!query.data?.room.id) {
+		if (!roomId || typeof EventSource === "undefined") {
 			return;
 		}
 
-		const supabase = getSupabaseBrowserClient();
-		const roomId = query.data.room.id;
-		const queueIds = queueIdsKey ? queueIdsKey.split(",") : [];
-		const channel = supabase.channel(`kapow-room-${roomId}-${hostToken ?? "guest"}`);
 		const invalidate = () =>
 			queryClient.invalidateQueries({
 				queryKey: queryKeys.room(code, hostToken),
 			});
+		// Kapow's own server pushes a "change" event whenever this room changes.
+		const source = new EventSource(`/api/rooms/${encodeURIComponent(code)}/events`);
+		let connectedBefore = false;
 
-		channel.on(
-			"postgres_changes",
-			{
-				event: "*",
-				schema: "public",
-				table: "queue",
-				filter: `room_id=eq.${roomId}`,
-			},
-			invalidate,
-		);
-
-		channel.on(
-			"postgres_changes",
-			{
-				event: "*",
-				schema: "public",
-				table: "rooms",
-				filter: `id=eq.${roomId}`,
-			},
-			invalidate,
-		);
-
-		for (const queueId of queueIds) {
-			channel.on(
-				"postgres_changes",
-				{
-					event: "*",
-					schema: "public",
-					table: "votes",
-					filter: `queue_id=eq.${queueId}`,
-				},
-				invalidate,
-			);
-		}
-
-		channel.subscribe();
+		source.addEventListener("change", invalidate);
+		source.addEventListener("ready", () => {
+			// After a reconnect, catch up on anything missed while offline.
+			if (connectedBefore) {
+				void invalidate();
+			}
+			connectedBefore = true;
+		});
 
 		return () => {
-			void supabase.removeChannel(channel);
+			source.close();
 		};
-	}, [code, hostToken, queueIdsKey, query.data?.room.id, queryClient]);
+	}, [code, hostToken, roomId, queryClient]);
 
 	return query;
 }

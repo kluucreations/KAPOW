@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as RoomCodeRouteImport } from './routes/room.$code'
 import { Route as HostCodeRouteImport } from './routes/host.$code'
 import { Route as DisplayCodeRouteImport } from './routes/display.$code'
+import { Route as ApiRoomsCodeEventsRouteImport } from './routes/api.rooms.$code.events'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,18 +35,25 @@ const DisplayCodeRoute = DisplayCodeRouteImport.update({
   path: '/display/$code',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiRoomsCodeEventsRoute = ApiRoomsCodeEventsRouteImport.update({
+  id: '/api/rooms/$code/events',
+  path: '/api/rooms/$code/events',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/display/$code': typeof DisplayCodeRoute
   '/host/$code': typeof HostCodeRoute
   '/room/$code': typeof RoomCodeRoute
+  '/api/rooms/$code/events': typeof ApiRoomsCodeEventsRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/display/$code': typeof DisplayCodeRoute
   '/host/$code': typeof HostCodeRoute
   '/room/$code': typeof RoomCodeRoute
+  '/api/rooms/$code/events': typeof ApiRoomsCodeEventsRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -53,13 +61,30 @@ export interface FileRoutesById {
   '/display/$code': typeof DisplayCodeRoute
   '/host/$code': typeof HostCodeRoute
   '/room/$code': typeof RoomCodeRoute
+  '/api/rooms/$code/events': typeof ApiRoomsCodeEventsRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/display/$code' | '/host/$code' | '/room/$code'
+  fullPaths:
+    | '/'
+    | '/display/$code'
+    | '/host/$code'
+    | '/room/$code'
+    | '/api/rooms/$code/events'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/display/$code' | '/host/$code' | '/room/$code'
-  id: '__root__' | '/' | '/display/$code' | '/host/$code' | '/room/$code'
+  to:
+    | '/'
+    | '/display/$code'
+    | '/host/$code'
+    | '/room/$code'
+    | '/api/rooms/$code/events'
+  id:
+    | '__root__'
+    | '/'
+    | '/display/$code'
+    | '/host/$code'
+    | '/room/$code'
+    | '/api/rooms/$code/events'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -67,6 +92,7 @@ export interface RootRouteChildren {
   DisplayCodeRoute: typeof DisplayCodeRoute
   HostCodeRoute: typeof HostCodeRoute
   RoomCodeRoute: typeof RoomCodeRoute
+  ApiRoomsCodeEventsRoute: typeof ApiRoomsCodeEventsRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -99,6 +125,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DisplayCodeRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/rooms/$code/events': {
+      id: '/api/rooms/$code/events'
+      path: '/api/rooms/$code/events'
+      fullPath: '/api/rooms/$code/events'
+      preLoaderRoute: typeof ApiRoomsCodeEventsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -107,6 +140,7 @@ const rootRouteChildren: RootRouteChildren = {
   DisplayCodeRoute: DisplayCodeRoute,
   HostCodeRoute: HostCodeRoute,
   RoomCodeRoute: RoomCodeRoute,
+  ApiRoomsCodeEventsRoute: ApiRoomsCodeEventsRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

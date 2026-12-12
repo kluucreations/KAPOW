@@ -1,12 +1,14 @@
 import { createServerFn } from "@tanstack/react-start";
-import { getYouTubeApiKey } from "#/lib/env";
+import { getYouTubeApiKey, requiresApproval } from "#/lib/env";
+import { getDb, newId, now, transaction } from "#/lib/server/db";
 import { generateRoomCode } from "#/lib/server/room-code";
+import { notifyRoom } from "#/lib/server/room-events";
 import { getFingerprint } from "#/lib/server/security";
-import { createServerSupabaseClient } from "#/lib/server/supabase";
 import type {
 	CreateRoomResult,
 	QueueItem,
 	QueueRow,
+	RoomRow,
 	RoomSnapshot,
 	SessionStat,
 	SongSearchResult,
@@ -107,70 +109,33 @@ function buildSessionStats(queue: QueueItem[], votes: VoteRow[]): SessionStat[] 
 	];
 }
 
-async function getRoomForCode(code: string) {
-	const supabase = createServerSupabaseClient();
-	const result = await supabase
-		.from("rooms")
-		.select("id, code, status, host_token, created_at")
-		.eq("code", normalizeCode(code))
-		.maybeSingle();
+function getRoomForCode(code: string) {
+	const room = getDb()
+		.prepare("select id, code, status, host_token, created_at from rooms where code = ?")
+		.get(normalizeCode(code)) as RoomRow | undefined;
 
-	if (result.error) {
-		throw new Error(result.error.message);
-	}
-
-	if (!result.data) {
+	if (!room) {
 		throw new Error("Room not found");
 	}
 
-	return result.data;
+	return room;
 }
 
-async function loadSnapshot(code: string, hostToken?: string): Promise<RoomSnapshot> {
-	const supabase = createServerSupabaseClient();
-	const room = await getRoomForCode(code);
+function loadSnapshot(code: string, hostToken?: string): RoomSnapshot {
+	const db = getDb();
+	const room = getRoomForCode(code);
 	const fingerprint = getFingerprint();
-	const queueResult = await supabase
-		.from("queue")
-		.select(
-			"id, room_id, song_id, song_title, artist, thumbnail_url, submitter_name, status, position, created_at",
+	const queueRows = db
+		.prepare(
+			"select id, room_id, song_id, song_title, artist, thumbnail_url, submitter_name, status, position, created_at from queue where room_id = ?",
 		)
-		.eq("room_id", room.id);
-
-	if (queueResult.error) {
-		throw new Error(queueResult.error.message);
-	}
-
-	const queueRows = queueResult.data as QueueRow[];
-	const queueIds = queueRows.map((item) => item.id);
-
-	let votes: VoteRow[] = [];
-	let ownVotes: VoteRow[] = [];
-
-	if (queueIds.length > 0) {
-		const [voteResult, ownVoteResult] = await Promise.all([
-			supabase
-				.from("votes")
-				.select("id, queue_id, fingerprint, voter_name")
-				.in("queue_id", queueIds),
-			supabase
-				.from("votes")
-				.select("id, queue_id, fingerprint, voter_name")
-				.in("queue_id", queueIds)
-				.eq("fingerprint", fingerprint),
-		]);
-
-		if (voteResult.error) {
-			throw new Error(voteResult.error.message);
-		}
-
-		if (ownVoteResult.error) {
-			throw new Error(ownVoteResult.error.message);
-		}
-
-		votes = voteResult.data as VoteRow[];
-		ownVotes = ownVoteResult.data as VoteRow[];
-	}
+		.all(room.id) as unknown as QueueRow[];
+	const votes = db
+		.prepare(
+			"select v.id, v.queue_id, v.fingerprint, v.voter_name from votes v join queue q on q.id = v.queue_id where q.room_id = ?",
+		)
+		.all(room.id) as unknown as VoteRow[];
+	const ownVotes = votes.filter((vote) => vote.fingerprint === fingerprint);
 
 	const counts = voteMap(votes);
 	const ownVoteIds = new Set(ownVotes.map((vote) => vote.queue_id));
@@ -206,11 +171,12 @@ async function loadSnapshot(code: string, hostToken?: string): Promise<RoomSnaps
 		stats: buildSessionStats(approvedQueue, votes),
 		viewerFingerprint: fingerprint,
 		isHost: hostToken === room.host_token,
+		requiresApproval: requiresApproval(),
 	};
 }
 
-async function ensureHostRoom(code: string, hostToken: string) {
-	const room = await getRoomForCode(code);
+function ensureHostRoom(code: string, hostToken: string) {
+	const room = getRoomForCode(code);
 
 	if (room.host_token !== hostToken) {
 		throw new Error("Invalid host token");
@@ -322,60 +288,46 @@ export const searchYouTube = createServerFn({ method: "GET" })
 		query: requireString(input.query, "query"),
 	}))
 	.handler(async ({ data }): Promise<SongSearchResult[]> => {
+		const db = getDb();
 		const cacheKey = data.query.toLowerCase();
-		const supabase = createServerSupabaseClient();
-		const cached = await supabase
-			.from("search_cache")
-			.select("results, created_at")
-			.eq("query", cacheKey)
-			.maybeSingle();
+		const cached = db
+			.prepare("select results, created_at from search_cache where query = ?")
+			.get(cacheKey) as { results: string; created_at: string } | undefined;
 
-		if (cached.data) {
-			const ageHours = (Date.now() - new Date(cached.data.created_at).getTime()) / 3_600_000;
+		if (cached) {
+			const ageHours = (Date.now() - new Date(cached.created_at).getTime()) / 3_600_000;
 
 			if (ageHours < CACHE_TTL_HOURS) {
-				return cached.data.results as SongSearchResult[];
+				return JSON.parse(cached.results) as SongSearchResult[];
 			}
 		}
 
 		const results = await fetchYouTubeResults(data.query);
 
-		await supabase.from("search_cache").upsert({
-			query: cacheKey,
-			results,
-			created_at: new Date().toISOString(),
-		});
+		db.prepare(
+			"insert into search_cache (query, results, created_at) values (?, ?, ?) on conflict(query) do update set results = excluded.results, created_at = excluded.created_at",
+		).run(cacheKey, JSON.stringify(results), now());
 
 		return results;
 	});
 
 export const createRoom = createServerFn({ method: "POST" }).handler(
 	async (): Promise<CreateRoomResult> => {
-		const supabase = createServerSupabaseClient();
+		const insert = getDb().prepare(
+			"insert into rooms (id, code, host_token, status, created_at) values (?, ?, ?, 'open', ?)",
+		);
 		let lastErrorMessage = "Unable to create room";
 
 		for (let attempt = 0; attempt < 10; attempt += 1) {
 			const code = generateRoomCode();
 			const hostToken = crypto.randomUUID();
-			const result = await supabase
-				.from("rooms")
-				.insert({
-					code,
-					host_token: hostToken,
-					status: "open",
-				})
-				.select("code, host_token")
-				.single();
 
-			if (!result.error && result.data) {
-				return {
-					code: result.data.code,
-					hostToken: result.data.host_token,
-				};
-			}
-
-			if (result.error?.message) {
-				lastErrorMessage = result.error.message;
+			try {
+				insert.run(newId(), code, hostToken, now());
+				return { code, hostToken };
+			} catch (error) {
+				// Most likely a room code collision: try another code.
+				lastErrorMessage = error instanceof Error ? error.message : lastErrorMessage;
 			}
 		}
 
@@ -409,40 +361,36 @@ export const addSongToQueue = createServerFn({ method: "POST" })
 		}),
 	)
 	.handler(async ({ data }) => {
-		const supabase = createServerSupabaseClient();
-		const room = await getRoomForCode(data.code);
+		const db = getDb();
+		const room = getRoomForCode(data.code);
 
 		if (room.status !== "open") {
 			throw new Error("Room is closed");
 		}
 
-		const positionResult = await supabase
-			.from("queue")
-			.select("position")
-			.eq("room_id", room.id)
-			.order("position", { ascending: false })
-			.limit(1)
-			.maybeSingle();
+		transaction(() => {
+			const { max } = db
+				.prepare("select coalesce(max(position), 0) as max from queue where room_id = ?")
+				.get(room.id) as { max: number };
 
-		if (positionResult.error) {
-			throw new Error(positionResult.error.message);
-		}
-
-		const insertResult = await supabase.from("queue").insert({
-			room_id: room.id,
-			song_id: data.songId,
-			song_title: data.songTitle,
-			artist: data.artist,
-			thumbnail_url: data.thumbnailUrl,
-			submitter_name: data.submitterName,
-			status: "pending",
-			position: (positionResult.data?.position ?? 0) + 1,
+			db.prepare(
+				"insert into queue (id, room_id, song_id, song_title, artist, thumbnail_url, submitter_name, status, position, created_at) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+			).run(
+				newId(),
+				room.id,
+				data.songId,
+				data.songTitle,
+				data.artist,
+				data.thumbnailUrl,
+				data.submitterName,
+				// Without host approval, songs go straight into the queue.
+				requiresApproval() ? "pending" : "waiting",
+				max + 1,
+				now(),
+			);
 		});
 
-		if (insertResult.error) {
-			throw new Error(insertResult.error.message);
-		}
-
+		notifyRoom(room.code);
 		return loadSnapshot(data.code);
 	});
 
@@ -453,37 +401,33 @@ export const toggleVote = createServerFn({ method: "POST" })
 		voterName: typeof input.voterName === "string" ? input.voterName.trim().slice(0, 32) : "",
 	}))
 	.handler(async ({ data }) => {
-		const supabase = createServerSupabaseClient();
+		const db = getDb();
+		const room = getRoomForCode(data.code);
 		const fingerprint = getFingerprint();
-		const existingVote = await supabase
-			.from("votes")
-			.select("id")
-			.eq("queue_id", data.queueId)
-			.eq("fingerprint", fingerprint)
-			.maybeSingle();
 
-		if (existingVote.error) {
-			throw new Error(existingVote.error.message);
-		}
+		transaction(() => {
+			const item = db
+				.prepare("select id from queue where id = ? and room_id = ?")
+				.get(data.queueId, room.id);
 
-		if (existingVote.data?.id) {
-			const removeResult = await supabase.from("votes").delete().eq("id", existingVote.data.id);
-
-			if (removeResult.error) {
-				throw new Error(removeResult.error.message);
+			if (!item) {
+				throw new Error("Song not found in this room");
 			}
-		} else {
-			const insertResult = await supabase.from("votes").insert({
-				queue_id: data.queueId,
-				fingerprint,
-				voter_name: data.voterName || null,
-			});
 
-			if (insertResult.error) {
-				throw new Error(insertResult.error.message);
+			const existingVote = db
+				.prepare("select id from votes where queue_id = ? and fingerprint = ?")
+				.get(data.queueId, fingerprint) as { id: string } | undefined;
+
+			if (existingVote) {
+				db.prepare("delete from votes where id = ?").run(existingVote.id);
+			} else {
+				db.prepare(
+					"insert into votes (id, queue_id, fingerprint, voter_name, created_at) values (?, ?, ?, ?, ?)",
+				).run(newId(), data.queueId, fingerprint, data.voterName || null, now());
 			}
-		}
+		});
 
+		notifyRoom(room.code);
 		return loadSnapshot(data.code);
 	});
 
@@ -491,17 +435,13 @@ export const setRoomStatus = createServerFn({ method: "POST" })
 	.inputValidator((input: { code: string; hostToken: string; status: "open" | "closed" }) => ({
 		code: requireString(input.code, "room code"),
 		hostToken: requireString(input.hostToken, "host token"),
-		status: input.status,
+		status: input.status === "closed" ? ("closed" as const) : ("open" as const),
 	}))
 	.handler(async ({ data }) => {
-		const supabase = createServerSupabaseClient();
-		const room = await ensureHostRoom(data.code, data.hostToken);
-		const result = await supabase.from("rooms").update({ status: data.status }).eq("id", room.id);
+		const room = ensureHostRoom(data.code, data.hostToken);
+		getDb().prepare("update rooms set status = ? where id = ?").run(data.status, room.id);
 
-		if (result.error) {
-			throw new Error(result.error.message);
-		}
-
+		notifyRoom(room.code);
 		return loadSnapshot(data.code, data.hostToken);
 	});
 
@@ -511,35 +451,28 @@ export const setQueueStatus = createServerFn({ method: "POST" })
 			code: requireString(input.code, "room code"),
 			hostToken: requireString(input.hostToken, "host token"),
 			queueId: requireString(input.queueId, "queue id"),
-			status: input.status,
+			status: input.status === "done" ? ("done" as const) : ("playing" as const),
 		}),
 	)
 	.handler(async ({ data }) => {
-		const supabase = createServerSupabaseClient();
-		const room = await ensureHostRoom(data.code, data.hostToken);
+		const db = getDb();
+		const room = ensureHostRoom(data.code, data.hostToken);
 
-		if (data.status === "playing") {
-			const resetResult = await supabase
-				.from("queue")
-				.update({ status: "waiting" })
-				.eq("room_id", room.id)
-				.eq("status", "playing");
-
-			if (resetResult.error) {
-				throw new Error(resetResult.error.message);
+		transaction(() => {
+			if (data.status === "playing") {
+				db.prepare(
+					"update queue set status = 'waiting' where room_id = ? and status = 'playing'",
+				).run(room.id);
 			}
-		}
 
-		const result = await supabase
-			.from("queue")
-			.update({ status: data.status })
-			.eq("id", data.queueId)
-			.eq("room_id", room.id);
+			db.prepare("update queue set status = ? where id = ? and room_id = ?").run(
+				data.status,
+				data.queueId,
+				room.id,
+			);
+		});
 
-		if (result.error) {
-			throw new Error(result.error.message);
-		}
-
+		notifyRoom(room.code);
 		return loadSnapshot(data.code, data.hostToken);
 	});
 
@@ -550,24 +483,11 @@ export const removeQueueItem = createServerFn({ method: "POST" })
 		queueId: requireString(input.queueId, "queue id"),
 	}))
 	.handler(async ({ data }) => {
-		const supabase = createServerSupabaseClient();
-		const room = await ensureHostRoom(data.code, data.hostToken);
-		const voteDelete = await supabase.from("votes").delete().eq("queue_id", data.queueId);
+		const room = ensureHostRoom(data.code, data.hostToken);
+		// Votes go with it (on delete cascade).
+		getDb().prepare("delete from queue where id = ? and room_id = ?").run(data.queueId, room.id);
 
-		if (voteDelete.error) {
-			throw new Error(voteDelete.error.message);
-		}
-
-		const result = await supabase
-			.from("queue")
-			.delete()
-			.eq("id", data.queueId)
-			.eq("room_id", room.id);
-
-		if (result.error) {
-			throw new Error(result.error.message);
-		}
-
+		notifyRoom(room.code);
 		return loadSnapshot(data.code, data.hostToken);
 	});
 
@@ -575,42 +495,33 @@ export const reorderQueue = createServerFn({ method: "POST" })
 	.inputValidator((input: { code: string; hostToken: string; orderedQueueIds: string[] }) => ({
 		code: requireString(input.code, "room code"),
 		hostToken: requireString(input.hostToken, "host token"),
-		orderedQueueIds: input.orderedQueueIds.filter(
+		orderedQueueIds: (Array.isArray(input.orderedQueueIds) ? input.orderedQueueIds : []).filter(
 			(value): value is string => typeof value === "string",
 		),
 	}))
 	.handler(async ({ data }) => {
-		const supabase = createServerSupabaseClient();
-		const room = await ensureHostRoom(data.code, data.hostToken);
-		const queueResult = await supabase.from("queue").select("id, status").eq("room_id", room.id);
+		const db = getDb();
+		const room = ensureHostRoom(data.code, data.hostToken);
 
-		if (queueResult.error) {
-			throw new Error(queueResult.error.message);
-		}
+		transaction(() => {
+			const rows = db
+				.prepare("select id, status from queue where room_id = ?")
+				.all(room.id) as Array<{ id: string; status: string }>;
+			const reorderableIds = new Set(
+				rows
+					.filter((item) => item.status === "playing" || item.status === "waiting")
+					.map((item) => item.id),
+			);
+			const update = db.prepare("update queue set position = ? where id = ? and room_id = ?");
 
-		const reorderableIds = new Set(
-			(queueResult.data ?? [])
-				.filter((item) => item.status === "playing" || item.status === "waiting")
-				.map((item) => item.id),
-		);
-		const orderedQueueIds = data.orderedQueueIds.filter((id) => reorderableIds.has(id));
+			data.orderedQueueIds
+				.filter((id) => reorderableIds.has(id))
+				.forEach((id, index) => {
+					update.run(index + 1, id, room.id);
+				});
+		});
 
-		const updateResults = await Promise.all(
-			orderedQueueIds.map((id, index) =>
-				supabase
-					.from("queue")
-					.update({ position: index + 1 })
-					.eq("id", id)
-					.eq("room_id", room.id),
-			),
-		);
-
-		for (const result of updateResults) {
-			if (result.error) {
-				throw new Error(result.error.message);
-			}
-		}
-
+		notifyRoom(room.code);
 		return loadSnapshot(data.code, data.hostToken);
 	});
 
@@ -621,19 +532,14 @@ export const approveQueueItem = createServerFn({ method: "POST" })
 		queueId: requireString(input.queueId, "queue id"),
 	}))
 	.handler(async ({ data }) => {
-		const supabase = createServerSupabaseClient();
-		const room = await ensureHostRoom(data.code, data.hostToken);
-		const result = await supabase
-			.from("queue")
-			.update({ status: "waiting" })
-			.eq("id", data.queueId)
-			.eq("room_id", room.id)
-			.eq("status", "pending");
+		const room = ensureHostRoom(data.code, data.hostToken);
+		getDb()
+			.prepare(
+				"update queue set status = 'waiting' where id = ? and room_id = ? and status = 'pending'",
+			)
+			.run(data.queueId, room.id);
 
-		if (result.error) {
-			throw new Error(result.error.message);
-		}
-
+		notifyRoom(room.code);
 		return loadSnapshot(data.code, data.hostToken);
 	});
 
@@ -643,26 +549,14 @@ export const advanceQueue = createServerFn({ method: "POST" })
 		finishedQueueId: typeof input.finishedQueueId === "string" ? input.finishedQueueId : undefined,
 	}))
 	.handler(async ({ data }) => {
-		const supabase = createServerSupabaseClient();
-		const room = await getRoomForCode(data.code);
-		const snapshot = await loadSnapshot(data.code);
+		const db = getDb();
+		const room = getRoomForCode(data.code);
+		const snapshot = loadSnapshot(data.code);
 		const currentPlaying = snapshot.nowPlaying;
 		const nextWaiting = getNextWaitingSong(snapshot.queue);
 
-		if (data.finishedQueueId) {
-			if (currentPlaying?.id !== data.finishedQueueId) {
-				return loadSnapshot(data.code);
-			}
-
-			const finishResult = await supabase
-				.from("queue")
-				.update({ status: "done" })
-				.eq("id", data.finishedQueueId)
-				.eq("room_id", room.id);
-
-			if (finishResult.error) {
-				throw new Error(finishResult.error.message);
-			}
+		if (data.finishedQueueId && currentPlaying?.id !== data.finishedQueueId) {
+			return snapshot;
 		}
 
 		const nextToPlay =
@@ -671,20 +565,18 @@ export const advanceQueue = createServerFn({ method: "POST" })
 						(item) => item.status === "waiting" && item.id !== data.finishedQueueId,
 					) ?? null)
 				: nextWaiting;
+		const setStatus = db.prepare("update queue set status = ? where id = ? and room_id = ?");
 
-		if (!currentPlaying || data.finishedQueueId) {
-			if (nextToPlay) {
-				const startResult = await supabase
-					.from("queue")
-					.update({ status: "playing" })
-					.eq("id", nextToPlay.id)
-					.eq("room_id", room.id);
-
-				if (startResult.error) {
-					throw new Error(startResult.error.message);
-				}
+		transaction(() => {
+			if (data.finishedQueueId) {
+				setStatus.run("done", data.finishedQueueId, room.id);
 			}
-		}
 
+			if ((!currentPlaying || data.finishedQueueId) && nextToPlay) {
+				setStatus.run("playing", nextToPlay.id, room.id);
+			}
+		});
+
+		notifyRoom(room.code);
 		return loadSnapshot(data.code);
 	});

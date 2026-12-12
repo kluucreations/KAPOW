@@ -10,7 +10,8 @@ Comic-book karaoke queue manager. Hosts spin up a room, guests scan a QR code an
 
 - **[TanStack Start](https://tanstack.com/start)** — React SSR framework with file-based routing
 - **[TanStack Router](https://tanstack.com/router) + [TanStack Query](https://tanstack.com/query)** — type-safe routing and server-state management
-- **[Supabase](https://supabase.com)** — PostgreSQL database with realtime subscriptions for live queue/vote sync
+- **SQLite** (Node's built-in `node:sqlite`) — rooms, queue, votes and search cache in a single file
+- **Server-Sent Events** — Kapow's server pushes live queue/vote updates to every browser in a room
 - **[Tailwind CSS v4](https://tailwindcss.com)** — styling
 - **[dnd-kit](https://dndkit.com)** — drag-and-drop queue reordering (host view)
 - **YouTube Data API v3** — song search
@@ -27,12 +28,13 @@ Comic-book karaoke queue manager. Hosts spin up a room, guests scan a QR code an
 Create a `.env` file at the project root:
 
 ```bash
-SUPABASE_URL=
-SUPABASE_PUBLISHABLE_KEY=
-SUPABASE_DB_PASSWORD=
 YOUTUBE_API_KEY=
+# Optional: where the SQLite file lives (default /data/kapow.db)
+KAPOW_DB_PATH=
 # Optional: text added after every YouTube search. Unset or empty = search exactly what guests type.
 KAPOW_SEARCH_SUFFIX=
+# Optional: true = the host must approve each song before it joins the queue. Default false.
+KAPOW_REQUIRE_APPROVAL=
 ```
 
 `KAPOW_SEARCH_SUFFIX` is appended directly to the guest's search, so start it with a space:
@@ -43,6 +45,9 @@ KAPOW_SEARCH_SUFFIX=
 | `" lyrics"` | `Bohemian Rhapsody` | `Bohemian Rhapsody lyrics` |
 | `" karaoke"` | `Bohemian Rhapsody` | `Bohemian Rhapsody karaoke` (upstream KAPOW behaviour) |
 
+With `KAPOW_REQUIRE_APPROVAL` off, guests' songs go straight into the queue. Set it to `true` to
+get upstream KAPOW's behaviour, where songs wait in the host's "Pending Approval" list.
+
 ## Development
 
 ```bash
@@ -52,31 +57,12 @@ npm run dev        # starts on http://localhost:3000
 
 ## Database
 
-Migrations live in `supabase/migrations/` and are the source of truth. `supabase/schema.sql` is kept as a reference snapshot only.
+Everything is stored in one SQLite file (`KAPOW_DB_PATH`, default `/data/kapow.db`). Kapow creates
+its tables on startup, so there are no migrations to run. In Docker, keep `/data` on a volume so
+rooms survive container updates.
 
-### Local
-
-Requires [Docker](https://www.docker.com) and the [Supabase CLI](https://supabase.com/docs/guides/cli).
-
-```bash
-npm run db:start   # boot local Supabase stack
-npm run db:reset   # apply migrations from scratch
-npm run db:lint    # lint schema for issues
-npm run db:test    # reset + lint in one step
-npm run db:stop    # tear down
-```
-
-### Remote
-
-```bash
-npx supabase link --project-ref <your-project-ref> -p "$SUPABASE_DB_PASSWORD"
-npm run db:push:remote
-```
-
-### CI
-
-- `.github/workflows/supabase-db.yml` — boots a local Supabase stack on every PR and main push, runs `db reset` + `db lint`
-- `.github/workflows/supabase-db-deploy.yml` — pushes migrations to hosted Supabase on merge; requires repository secrets `SUPABASE_ACCESS_TOKEN`, `SUPABASE_PROJECT_REF`, `SUPABASE_DB_PASSWORD`
+Live updates come from Kapow itself: every change to a room is pushed to the browsers watching it
+over `/api/rooms/:code/events`. Run a single Kapow instance per database file.
 
 ## Build
 
@@ -87,12 +73,11 @@ npm run preview
 
 ## Docker
 
-This fork publishes `ghcr.io/kluucreations/kapow` on every push to `main`:
+This fork publishes `ghcr.io/kluucreations/kapow` from GitHub Actions on every push:
 
 ```bash
 docker run -p 3000:3000 \
-  -e SUPABASE_URL=https://your-project.supabase.co \
-  -e SUPABASE_PUBLISHABLE_KEY=your-key \
+  -v kapow-data:/data \
   -e YOUTUBE_API_KEY=your-key \
   -e KAPOW_SEARCH_SUFFIX=" lyrics" \
   ghcr.io/kluucreations/kapow:latest
@@ -103,8 +88,6 @@ Or build it yourself:
 ```bash
 docker build -t kapow .
 ```
-
-Published automatically to [`getcoral/kapow`](https://hub.docker.com/r/getcoral/kapow) on Docker Hub on every release via GitHub Actions.
 
 ## Code quality
 

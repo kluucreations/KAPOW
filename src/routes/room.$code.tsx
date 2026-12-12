@@ -63,7 +63,11 @@ function GuestRoomPage() {
 			const previousSearch = search;
 			const previousResults = results;
 
-			setSubmissionNotice(`Sending "${song.title}" to the host for approval...`);
+			setSubmissionNotice(
+				roomQuery.data?.requiresApproval
+					? `Sending "${song.title}" to the host for approval...`
+					: `Adding "${song.title}" to the queue...`,
+			);
 			setResults([]);
 			setSearch("");
 
@@ -78,7 +82,11 @@ function GuestRoomPage() {
 			setResults(context?.previousResults ?? []);
 		},
 		onSuccess: (snapshot) => {
-			setSubmissionNotice("Song submitted. It’s waiting for host approval.");
+			setSubmissionNotice(
+				snapshot.requiresApproval
+					? "Song submitted. It’s waiting for host approval."
+					: "Song added to the queue!",
+			);
 			queryClient.setQueryData(roomQueryKey, snapshot);
 		},
 		onSettled: () => {
@@ -165,7 +173,7 @@ function GuestRoomPage() {
 	}
 
 	return (
-		<main className="page-shell">
+		<main className="page-shell guest-shell">
 			<HeroFrame
 				eyebrow="Guest Console"
 				title={`Room ${snapshot.room.code}`}
@@ -174,7 +182,7 @@ function GuestRoomPage() {
 			/>
 
 			<div className="guest-layout mt-4 grid gap-4 lg:mt-6 lg:gap-6 lg:grid-cols-[1fr_1.2fr]">
-				<div className="space-y-4 lg:space-y-6">
+				<div className="guest-side space-y-4 lg:space-y-6">
 					<NeonPanel className="p-5 sm:p-6">
 						<p className="hero-eyebrow">Singer ID</p>
 						<h2 className="section-title">
@@ -247,7 +255,7 @@ function GuestRoomPage() {
 					</NeonPanel>
 				</div>
 
-				<NeonPanel className="p-5 sm:p-6">
+				<NeonPanel className="guest-queue p-5 sm:p-6">
 					<div className="mb-5 flex items-center justify-between">
 						<div>
 							<p className="hero-eyebrow">Current Queue</p>
@@ -259,7 +267,7 @@ function GuestRoomPage() {
 						</span>
 					</div>
 
-					<div className="space-y-4">
+					<div className="guest-queue__list space-y-4">
 						{snapshot.queue.map((item) => (
 							<QueueCard
 								key={item.id}

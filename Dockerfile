@@ -23,6 +23,8 @@ FROM node:24-bookworm-slim AS runner
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=3000
+# SQLite database file; /data is a volume so it survives container updates
+ENV KAPOW_DB_PATH=/data/kapow.db
 
 WORKDIR /app
 
