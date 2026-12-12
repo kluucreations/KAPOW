@@ -19,7 +19,7 @@ function LandingPage() {
 			return error.message;
 		}
 
-		return "Room creation failed. If you just changed .env, restart the dev server. If not, the Supabase tables probably still need to be created.";
+		return "Room creation failed. Check the server logs: Kapow may not be able to write its database file (KAPOW_DB_PATH).";
 	}
 
 	const createRoomMutation = useMutation({

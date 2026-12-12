@@ -206,7 +206,22 @@ function HostRoomPage() {
 		);
 	}
 
-	if (roomQuery.isError || !roomQuery.data || !roomQuery.data.isHost) {
+	if (roomQuery.isError || !roomQuery.data) {
+		const problem = describeRoomError(roomQuery.error);
+
+		return (
+			<main className="page-shell">
+				<EmptyState
+					title={problem.title}
+					body={problem.body}
+					icon={<ShieldAlert />}
+					action={<BackHomeButton />}
+				/>
+			</main>
+		);
+	}
+
+	if (!roomQuery.data.isHost) {
 		return (
 			<main className="page-shell">
 				<EmptyState
@@ -295,4 +310,20 @@ function HostRoomPage() {
 			</div>
 		</main>
 	);
+}
+
+function describeRoomError(error: unknown) {
+	const message = error instanceof Error ? error.message : "";
+
+	if (/room not found/i.test(message)) {
+		return {
+			title: "Room not found",
+			body: "This room doesn’t exist on this server. It may be from an older setup or was cleared. Head home and create a new room.",
+		};
+	}
+
+	return {
+		title: "Couldn’t load this room",
+		body: message || "Kapow couldn’t reach its database. Check the server logs.",
+	};
 }
