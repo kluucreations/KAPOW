@@ -28,6 +28,7 @@ import {
 	Search,
 	Sparkles,
 	Trash2,
+	VolumeX,
 	Vote,
 } from "lucide-react";
 import QRCode from "qrcode";
@@ -49,17 +50,26 @@ declare global {
 						onError?: (event: { data: number }) => void;
 					};
 				},
-			) => {
-				loadVideoById: (videoId: string) => void;
-				destroy: () => void;
-				playVideo: () => void;
-			};
+			) => YouTubePlayer;
 			PlayerState: {
 				ENDED: number;
+				PLAYING: number;
+				BUFFERING: number;
 			};
 		};
 		onYouTubeIframeAPIReady?: () => void;
 	}
+}
+
+interface YouTubePlayer {
+	loadVideoById: (videoId: string) => void;
+	destroy: () => void;
+	playVideo: () => void;
+	mute: () => void;
+	unMute: () => void;
+	isMuted: () => boolean;
+	setVolume: (volume: number) => void;
+	getPlayerState: () => number;
 }
 
 let youtubeApiPromise: Promise<void> | undefined;
@@ -702,12 +712,50 @@ export function DisplayPlayer({
 	onPlaybackBlocked?: (queueId: string) => void;
 }) {
 	const playerId = "kapow-display-player";
-	const playerRef = useRef<{
-		loadVideoById: (videoId: string) => void;
-		destroy: () => void;
-		playVideo: () => void;
-	} | null>(null);
+	const playerRef = useRef<YouTubePlayer | null>(null);
 	const loadedSongIdRef = useRef<string | null>(null);
+	const autoplayCheckRef = useRef<number | undefined>(undefined);
+	// True when the browser refused to autoplay with sound, so the video is
+	// playing muted until someone clicks / presses OK on the remote.
+	const [soundBlocked, setSoundBlocked] = useState(false);
+
+	// Browsers only allow autoplay with sound after someone has interacted with
+	// the page. If playback hasn't started shortly after we ask, fall back to
+	// muted autoplay (always allowed) and offer a button to turn sound on.
+	const ensurePlaying = useEffectEvent(() => {
+		window.clearTimeout(autoplayCheckRef.current);
+		autoplayCheckRef.current = window.setTimeout(() => {
+			const player = playerRef.current;
+			const states = window.YT?.PlayerState;
+
+			if (!player || !states) {
+				return;
+			}
+
+			const state = player.getPlayerState();
+
+			if (state === states.PLAYING || state === states.BUFFERING) {
+				return;
+			}
+
+			player.mute();
+			player.playVideo();
+			setSoundBlocked(true);
+		}, 2500);
+	});
+
+	const enableSound = useEffectEvent(() => {
+		const player = playerRef.current;
+
+		if (!player) {
+			return;
+		}
+
+		player.unMute();
+		player.setVolume(100);
+		player.playVideo();
+		setSoundBlocked(false);
+	});
 	const handleEnded = useEffectEvent(() => {
 		onEnded?.(song.id);
 	});
@@ -736,6 +784,7 @@ export function DisplayPlayer({
 					events: {
 						onReady: () => {
 							playerRef.current?.playVideo();
+							ensurePlaying();
 						},
 						onStateChange: (event) => {
 							if (event.data === window.YT?.PlayerState.ENDED) {
@@ -760,6 +809,7 @@ export function DisplayPlayer({
 			playerRef.current.loadVideoById(song.song_id);
 			playerRef.current.playVideo();
 			loadedSongIdRef.current = song.song_id;
+			ensurePlaying();
 		});
 
 		return () => {
@@ -769,15 +819,48 @@ export function DisplayPlayer({
 
 	useEffect(() => {
 		return () => {
+			window.clearTimeout(autoplayCheckRef.current);
 			playerRef.current?.destroy();
 			playerRef.current = null;
 			loadedSongIdRef.current = null;
 		};
 	}, []);
 
+	// Any key on a keyboard or TV remote (OK/Enter, arrows, play) turns sound on,
+	// and so does a click anywhere on the display.
+	useEffect(() => {
+		if (!soundBlocked) {
+			return;
+		}
+
+		const unlock = () => enableSound();
+		window.addEventListener("keydown", unlock);
+		window.addEventListener("pointerdown", unlock);
+
+		return () => {
+			window.removeEventListener("keydown", unlock);
+			window.removeEventListener("pointerdown", unlock);
+		};
+	}, [soundBlocked]);
+
 	return (
 		<div className="display-player-shell">
 			<div id={playerId} className="display-player-frame" />
+			{soundBlocked ? (
+				<button
+					type="button"
+					className="display-sound-button"
+					// biome-ignore lint/a11y/noAutofocus: so a TV remote's OK button presses it straight away
+					autoFocus
+					onClick={() => enableSound()}
+				>
+					<VolumeX size={34} />
+					<span>
+						Sound is off
+						<small>Click or press OK to turn it on</small>
+					</span>
+				</button>
+			) : null}
 		</div>
 	);
 }

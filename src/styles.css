@@ -385,6 +385,7 @@ code {
 }
 
 .display-player-shell {
+  position: relative;
   display: flex;
   height: 100%;
   width: 100%;
@@ -776,4 +777,39 @@ html.display-mode body {
 .display-fullscreen-button:hover,
 .display-fullscreen-button:focus-visible {
   opacity: 1;
+}
+
+/* Shown when the browser blocked autoplay with sound and the video is muted */
+.display-sound-button {
+  position: absolute;
+  left: 50%;
+  bottom: 1.5rem;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 1rem;
+  transform: translateX(-50%);
+  border: 2px solid #ffd84d;
+  border-radius: 999px;
+  background: rgba(10, 9, 28, 0.88);
+  padding: 1rem 1.8rem;
+  color: #ffd84d;
+  font-size: 1.6rem;
+  font-weight: 800;
+  text-align: left;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  animation: display-sound-pulse 1.6s ease-in-out infinite;
+}
+
+.display-sound-button small {
+  display: block;
+  font-size: 1rem;
+  font-weight: 600;
+  color: rgba(255, 248, 223, 0.8);
+}
+
+@keyframes display-sound-pulse {
+  50% {
+    box-shadow: 0 0 0 10px rgba(255, 216, 77, 0.15), 0 12px 40px rgba(0, 0, 0, 0.5);
+  }
 }
