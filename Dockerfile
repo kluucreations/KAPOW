@@ -35,4 +35,4 @@ VOLUME ["/data"]
 
 EXPOSE 3000
 
-CMD ["node", ".output/server/index.mjs"]
+CMD ["node", "dist/server/index.mjs"]

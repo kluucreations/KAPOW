@@ -234,7 +234,7 @@ async function fetchYouTubeResults(query: string): Promise<SongSearchResult[]> {
 		key: getYouTubeApiKey(),
 		part: "snippet",
 		maxResults: "8",
-		q: `${query} karaoke`,
+		q: `${query}${process.env.KAPOW_SEARCH_SUFFIX ?? ""}`,
 		type: "video",
 	});
 
