@@ -622,16 +622,15 @@ html.display-mode body {
 .display-stage {
   position: fixed;
   inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
   overflow: hidden;
   background: #07061a;
 }
 
 .display-canvas {
-  flex: none;
-  transform-origin: center center;
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
 }
 
 .display-canvas .display-screen {

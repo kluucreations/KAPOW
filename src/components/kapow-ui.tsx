@@ -618,15 +618,23 @@ export function DisplayBoard({
 	);
 }
 
-// The TV display is laid out once at 1920x1080 and scaled to fill whatever
-// screen it's on (letterboxed if the shape differs), like a video. TV browsers
-// report small window sizes (often 960x540), which would otherwise trigger the
-// stacked phone layout and make the page scroll.
+// The TV display always fills 100% of the screen's width and height, whatever
+// the resolution. Everything is sized for a 1920x1080 screen and scaled evenly
+// (so text, the QR code and video never stretch); the layout itself takes the
+// screen's shape, with the player and queue absorbing any extra room. TV
+// browsers report small window sizes (often 960x540), which would otherwise
+// trigger the stacked phone layout and make the page scroll.
 const STAGE_WIDTH = 1920;
 const STAGE_HEIGHT = 1080;
 
+interface StageSize {
+	scale: number;
+	width: number;
+	height: number;
+}
+
 function DisplayStage({ children }: { children: React.ReactNode }) {
-	const [scale, setScale] = useState<number | null>(null);
+	const [stage, setStage] = useState<StageSize | null>(null);
 	const [isFullscreen, setIsFullscreen] = useState(false);
 	const [canFullscreen, setCanFullscreen] = useState(false);
 
@@ -634,7 +642,9 @@ function DisplayStage({ children }: { children: React.ReactNode }) {
 		const update = () => {
 			const width = window.innerWidth || document.documentElement.clientWidth;
 			const height = window.innerHeight || document.documentElement.clientHeight;
-			setScale(Math.min(width / STAGE_WIDTH, height / STAGE_HEIGHT));
+			const scale = Math.min(width / STAGE_WIDTH, height / STAGE_HEIGHT);
+			// Layout size in "1080p pixels": matches the screen's shape exactly.
+			setStage({ scale, width: width / scale, height: height / scale });
 			setIsFullscreen(Boolean(document.fullscreenElement));
 		};
 
@@ -658,10 +668,10 @@ function DisplayStage({ children }: { children: React.ReactNode }) {
 			<div
 				className="display-canvas"
 				style={{
-					width: STAGE_WIDTH,
-					height: STAGE_HEIGHT,
-					transform: `scale(${scale ?? 1})`,
-					visibility: scale === null ? "hidden" : "visible",
+					width: stage?.width ?? STAGE_WIDTH,
+					height: stage?.height ?? STAGE_HEIGHT,
+					transform: `scale(${stage?.scale ?? 1})`,
+					visibility: stage === null ? "hidden" : "visible",
 				}}
 			>
 				{children}
