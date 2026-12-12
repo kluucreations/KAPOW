@@ -194,12 +194,45 @@ function getNextWaitingSong(queue: QueueItem[]) {
 }
 
 const CACHE_TTL_HOURS = 1;
+const RESULTS_SHOWN = 8;
+// Ask YouTube for more than we show, so there are still enough after
+// compilations and other overly long videos are filtered out. A search costs
+// the same quota whatever maxResults is.
+const RESULTS_FETCHED = 20;
+
+/** KAPOW_MAX_SONG_MINUTES: longest video shown in search (default 10, 0 = no limit). */
+function getMaxSongSeconds() {
+	const raw = process.env.KAPOW_MAX_SONG_MINUTES?.trim();
+	const minutes = raw ? Number(raw) : 10;
+
+	return Number.isFinite(minutes) && minutes > 0 ? minutes * 60 : Number.POSITIVE_INFINITY;
+}
+
+/** Converts YouTube's ISO 8601 durations (e.g. "PT3M45S", "PT10H", "P1DT2H") to seconds. */
+function parseIsoDuration(value: string | undefined) {
+	const match = value?.match(/^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$/);
+
+	if (!match) {
+		return undefined;
+	}
+
+	const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = match;
+	return Number(days) * 86_400 + Number(hours) * 3_600 + Number(minutes) * 60 + Number(seconds);
+}
+
+function filterByLength(results: SongSearchResult[]) {
+	const maxSeconds = getMaxSongSeconds();
+
+	return results
+		.filter((song) => song.durationSeconds === undefined || song.durationSeconds <= maxSeconds)
+		.slice(0, RESULTS_SHOWN);
+}
 
 async function fetchYouTubeResults(query: string): Promise<SongSearchResult[]> {
 	const searchParams = new URLSearchParams({
 		key: getYouTubeApiKey(),
 		part: "snippet",
-		maxResults: "8",
+		maxResults: String(RESULTS_FETCHED),
 		q: `${query}${process.env.KAPOW_SEARCH_SUFFIX ?? ""}`,
 		type: "video",
 	});
@@ -254,7 +287,7 @@ async function fetchYouTubeResults(query: string): Promise<SongSearchResult[]> {
 
 	const detailsParams = new URLSearchParams({
 		key: getYouTubeApiKey(),
-		part: "status",
+		part: "status,contentDetails",
 		id: searchItems.map((item) => item.id).join(","),
 	});
 	const detailsResponse = await fetch(
@@ -269,18 +302,30 @@ async function fetchYouTubeResults(query: string): Promise<SongSearchResult[]> {
 		items?: Array<{
 			id?: string;
 			status?: { embeddable?: boolean };
+			contentDetails?: { duration?: string };
 		}>;
 	};
-	const embeddableMap = new Map(
-		(detailsJson.items ?? []).map((item) => [item.id ?? "", item.status?.embeddable]),
+	const details = new Map(
+		(detailsJson.items ?? []).map((item) => [
+			item.id ?? "",
+			{
+				embeddable: item.status?.embeddable,
+				durationSeconds: parseIsoDuration(item.contentDetails?.duration),
+			},
+		]),
 	);
 
-	return searchItems
-		.map((item) => ({
-			...item,
-			embeddable: embeddableMap.get(item.id) !== false,
-		}))
-		.filter((item) => item.embeddable !== false);
+	return (
+		searchItems
+			.map((item) => ({
+				...item,
+				embeddable: details.get(item.id)?.embeddable !== false,
+				durationSeconds: details.get(item.id)?.durationSeconds,
+			}))
+			.filter((item) => item.embeddable !== false)
+			// Live streams and upcoming premieres report a length of 0.
+			.filter((item) => item.durationSeconds !== 0)
+	);
 }
 
 export const searchYouTube = createServerFn({ method: "GET" })
@@ -298,7 +343,7 @@ export const searchYouTube = createServerFn({ method: "GET" })
 			const ageHours = (Date.now() - new Date(cached.created_at).getTime()) / 3_600_000;
 
 			if (ageHours < CACHE_TTL_HOURS) {
-				return JSON.parse(cached.results) as SongSearchResult[];
+				return filterByLength(JSON.parse(cached.results) as SongSearchResult[]);
 			}
 		}
 
@@ -308,7 +353,7 @@ export const searchYouTube = createServerFn({ method: "GET" })
 			"insert into search_cache (query, results, created_at) values (?, ?, ?) on conflict(query) do update set results = excluded.results, created_at = excluded.created_at",
 		).run(cacheKey, JSON.stringify(results), now());
 
-		return results;
+		return filterByLength(results);
 	});
 
 export const createRoom = createServerFn({ method: "POST" }).handler(

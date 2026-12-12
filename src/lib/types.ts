@@ -35,6 +35,7 @@ export interface SongSearchResult {
 	artist: string;
 	thumbnail: string;
 	embeddable?: boolean;
+	durationSeconds?: number;
 }
 
 export interface QueueItem extends QueueRow {

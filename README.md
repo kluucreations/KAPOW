@@ -35,6 +35,8 @@ KAPOW_DB_PATH=
 KAPOW_SEARCH_SUFFIX=
 # Optional: true = the host must approve each song before it joins the queue. Default false.
 KAPOW_REQUIRE_APPROVAL=
+# Optional: hide search results longer than this many minutes (default 10, 0 = no limit)
+KAPOW_MAX_SONG_MINUTES=
 ```
 
 `KAPOW_SEARCH_SUFFIX` is appended directly to the guest's search, so start it with a space:
@@ -47,6 +49,10 @@ KAPOW_REQUIRE_APPROVAL=
 
 With `KAPOW_REQUIRE_APPROVAL` off, guests' songs go straight into the queue. Set it to `true` to
 get upstream KAPOW's behaviour, where songs wait in the host's "Pending Approval" list.
+
+`KAPOW_MAX_SONG_MINUTES` keeps compilations, "10 hours of…" loops and full albums out of search
+results by dropping any video longer than the limit. Live streams are always left out. Song length
+is shown next to each result.
 
 ## Development
 

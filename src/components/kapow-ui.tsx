@@ -186,7 +186,10 @@ export function SearchResults({
 					<img src={song.thumbnail} alt="" className="search-card__image" />
 					<span className="min-w-0 flex-1 text-left">
 						<strong className="line-clamp-1 block text-lg text-white">{song.title}</strong>
-						<span className="line-clamp-1 block text-sm text-white/75">{song.artist}</span>
+						<span className="line-clamp-1 block text-sm text-white/75">
+							{song.artist}
+							{song.durationSeconds ? ` • ${formatDuration(song.durationSeconds)}` : ""}
+						</span>
 					</span>
 					<span className="kapow-chip">
 						<Music2 size={16} />
@@ -787,4 +790,14 @@ export function SearchField({
 			</button>
 		</div>
 	);
+}
+
+function formatDuration(totalSeconds: number) {
+	const hours = Math.floor(totalSeconds / 3600);
+	const minutes = Math.floor((totalSeconds % 3600) / 60);
+	const seconds = String(totalSeconds % 60).padStart(2, "0");
+
+	return hours > 0
+		? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}`
+		: `${minutes}:${seconds}`;
 }
