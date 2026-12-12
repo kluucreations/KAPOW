@@ -31,7 +31,17 @@ SUPABASE_URL=
 SUPABASE_PUBLISHABLE_KEY=
 SUPABASE_DB_PASSWORD=
 YOUTUBE_API_KEY=
+# Optional: text added after every YouTube search. Unset or empty = search exactly what guests type.
+KAPOW_SEARCH_SUFFIX=
 ```
+
+`KAPOW_SEARCH_SUFFIX` is appended directly to the guest's search, so start it with a space:
+
+| Value | Guest types | Sent to YouTube |
+|---|---|---|
+| *(unset or empty)* | `Bohemian Rhapsody` | `Bohemian Rhapsody` |
+| `" lyrics"` | `Bohemian Rhapsody` | `Bohemian Rhapsody lyrics` |
+| `" karaoke"` | `Bohemian Rhapsody` | `Bohemian Rhapsody karaoke` (upstream KAPOW behaviour) |
 
 ## Development
 
@@ -77,14 +87,15 @@ npm run preview
 
 ## Docker
 
-The published image is [`getcoral/kapow`](https://hub.docker.com/r/getcoral/kapow):
+This fork publishes `ghcr.io/kluucreations/kapow` on every push to `main`:
 
 ```bash
 docker run -p 3000:3000 \
   -e SUPABASE_URL=https://your-project.supabase.co \
   -e SUPABASE_PUBLISHABLE_KEY=your-key \
   -e YOUTUBE_API_KEY=your-key \
-  getcoral/kapow:latest
+  -e KAPOW_SEARCH_SUFFIX=" lyrics" \
+  ghcr.io/kluucreations/kapow:latest
 ```
 
 Or build it yourself:
