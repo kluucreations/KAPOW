@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
-import { Heart, Lock, MicVocal, SearchCode, Users } from "lucide-react";
-import { startTransition, useEffect, useState } from "react";
+import { Heart, Lock, MicVocal, SearchCode, UserRound, Users } from "lucide-react";
+import { startTransition, useEffect, useRef, useState } from "react";
 import {
 	BackHomeButton,
 	ComicWordmark,
@@ -32,12 +32,36 @@ function GuestRoomPage() {
 	const [search, setSearch] = useState("");
 	const [results, setResults] = useState<SongSearchResult[]>([]);
 	const [submissionNotice, setSubmissionNotice] = useState("");
+	// A song the guest tapped before locking in a name; added once they do.
+	const [pendingSong, setPendingSong] = useState<SongSearchResult | null>(null);
+	const [nameNudge, setNameNudge] = useState(false);
+	const namePanelRef = useRef<HTMLDivElement>(null);
+	const nameInputRef = useRef<HTMLInputElement>(null);
 
 	useEffect(() => {
 		const storedGuestName = getStoredGuestName();
 		setGuestName(storedGuestName);
 		setDraftGuestName(storedGuestName);
 	}, []);
+
+	useEffect(() => {
+		if (!nameNudge) {
+			return;
+		}
+
+		const timeout = window.setTimeout(() => setNameNudge(false), 1400);
+		return () => window.clearTimeout(timeout);
+	}, [nameNudge]);
+
+	// Defined below, but only called after render, when it exists.
+	const addPendingSongRef = useRef<(song: SongSearchResult) => void>(() => {});
+
+	useEffect(() => {
+		if (guestName.trim() && pendingSong) {
+			addPendingSongRef.current(pendingSong);
+			setPendingSong(null);
+		}
+	}, [guestName, pendingSong]);
 
 	const searchMutation = useMutation({
 		mutationFn: (value: string) => searchYouTube({ data: { query: value } }),
@@ -108,6 +132,8 @@ function GuestRoomPage() {
 		},
 	});
 
+	addPendingSongRef.current = (song) => addSongMutation.mutate(song);
+
 	function handleSearch() {
 		const nextSearch = search.trim();
 
@@ -117,6 +143,26 @@ function GuestRoomPage() {
 		}
 
 		searchMutation.mutate(nextSearch);
+	}
+
+	function promptForName(song?: SongSearchResult) {
+		if (song) {
+			setPendingSong(song);
+		}
+
+		namePanelRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+		nameInputRef.current?.focus({ preventScroll: true });
+		setNameNudge(false);
+		window.requestAnimationFrame(() => setNameNudge(true));
+	}
+
+	function handleAddSong(song: SongSearchResult) {
+		if (!guestName.trim()) {
+			promptForName(song);
+			return;
+		}
+
+		addSongMutation.mutate(song);
 	}
 
 	function handleNameLock() {
@@ -158,6 +204,7 @@ function GuestRoomPage() {
 	}
 
 	const snapshot = roomQuery.data;
+	const needsName = !guestName.trim();
 
 	if (snapshot.room.status === "closed") {
 		return (
@@ -183,46 +230,61 @@ function GuestRoomPage() {
 
 			<div className="guest-layout mt-4 grid gap-4 lg:mt-6 lg:gap-6 lg:grid-cols-[1fr_1.2fr]">
 				<div className="guest-side space-y-4 lg:space-y-6">
-					<NeonPanel className="p-5 sm:p-6">
-						<p className="hero-eyebrow">Singer ID</p>
-						<h2 className="section-title">
-							{guestName ? "Signed in for this session" : "Enter your name"}
-						</h2>
-						{guestName ? (
-							<div className="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4">
-								<p className="text-sm font-semibold tracking-[0.18em] uppercase text-white/60">
-									Singer ID locked
-								</p>
-								<p className="mt-2 text-2xl font-semibold text-white">{guestName}</p>
-								<p className="mt-2 text-sm text-white/70">
-									This name now follows your submissions and votes for this session.
-								</p>
-							</div>
-						) : (
-							<>
-								<input
-									value={draftGuestName}
-									onChange={(event) => setDraftGuestName(event.target.value)}
-									onKeyDown={(event) => {
-										if (event.key === "Enter") {
-											handleNameLock();
-										}
-									}}
-									className="kapow-input mt-4"
-									placeholder="Alex"
-									maxLength={32}
-								/>
-								<button
-									type="button"
-									className="kapow-button kapow-button--accent mt-4"
-									onClick={handleNameLock}
-									disabled={!draftGuestName.trim()}
-								>
-									Lock In Singer ID
-								</button>
-							</>
-						)}
-					</NeonPanel>
+					<div
+						ref={namePanelRef}
+						className={[
+							"name-panel",
+							needsName ? "name-panel--required" : "",
+							nameNudge ? "name-panel--nudge" : "",
+						].join(" ")}
+					>
+						<NeonPanel className="p-5 sm:p-6">
+							<p className="hero-eyebrow">Singer ID</p>
+							<h2 className="section-title">
+								{guestName ? "Signed in for this session" : "Enter your name"}
+							</h2>
+							{guestName ? (
+								<div className="mt-4 rounded-2xl border border-white/10 bg-black/20 p-4">
+									<p className="text-sm font-semibold tracking-[0.18em] uppercase text-white/60">
+										Singer ID locked
+									</p>
+									<p className="mt-2 text-2xl font-semibold text-white">{guestName}</p>
+									<p className="mt-2 text-sm text-white/70">
+										This name now follows your submissions and votes for this session.
+									</p>
+								</div>
+							) : (
+								<>
+									{pendingSong ? (
+										<p className="name-panel__pending">
+											Lock in your name to add <strong>“{pendingSong.title}”</strong>
+										</p>
+									) : null}
+									<input
+										ref={nameInputRef}
+										value={draftGuestName}
+										onChange={(event) => setDraftGuestName(event.target.value)}
+										onKeyDown={(event) => {
+											if (event.key === "Enter") {
+												handleNameLock();
+											}
+										}}
+										className="kapow-input mt-4"
+										placeholder="Alex"
+										maxLength={32}
+									/>
+									<button
+										type="button"
+										className="kapow-button kapow-button--accent mt-4"
+										onClick={handleNameLock}
+										disabled={!draftGuestName.trim()}
+									>
+										{pendingSong ? "Lock In & Add Song" : "Lock In Singer ID"}
+									</button>
+								</>
+							)}
+						</NeonPanel>
+					</div>
 
 					<NeonPanel className="p-5 sm:p-6">
 						<p className="hero-eyebrow">Find A Song</p>
@@ -230,17 +292,28 @@ function GuestRoomPage() {
 						<div className="mt-4">
 							<SearchField value={search} onChange={setSearch} onSubmit={handleSearch} />
 						</div>
-						{!guestName.trim() ? (
-							<p className="mt-4 text-sm text-[#ffd84d]">
-								Add your name first so the room knows who to call up.
-							</p>
+						{needsName ? (
+							<div className="name-required-callout mt-4" role="alert">
+								<UserRound size={22} />
+								<div>
+									<p className="name-required-callout__title">Lock in your singer name first</p>
+									<p>The room needs to know who to call up. You can search now and pick after.</p>
+								</div>
+								<button
+									type="button"
+									className="name-required-callout__button"
+									onClick={() => promptForName()}
+								>
+									Add my name
+								</button>
+							</div>
 						) : null}
 						<div className="mt-5">
 							<SearchResults
 								results={results}
 								isLoading={searchMutation.isPending}
-								disabled={!guestName.trim() || addSongMutation.isPending}
-								onAdd={(song) => addSongMutation.mutate(song)}
+								disabled={addSongMutation.isPending}
+								onAdd={handleAddSong}
 							/>
 							{search.trim() && !searchMutation.isPending && results.length === 0 ? (
 								<p className="mt-4 text-sm text-white/70">
